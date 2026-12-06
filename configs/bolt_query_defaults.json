@@ -1,0 +1,17 @@
+{
+  "default_edition_tag": "ed-2026.12-r1",
+  "beam_width": 4,
+  "max_rewrite_hops": 3,
+  "softmax_temperature": 1.25,
+  "ood_free_energy_cutoff": -0.35,
+  "allow_metric_imperial_cross": false,
+  "block_zinc_12_9_hydrogen_risk": true,
+  "initial_synonym_edges": [
+    {"src": "M12x1.75-10.9", "dst": "DIN933 M12x1.75 10.9", "grade": "10.9", "cost": 0.12},
+    {"src": "DIN933 M12x1.75 10.9", "dst": "ISO4017 M12x1.75 10.9", "grade": "10.9", "cost": 0.08},
+    {"src": "M12x1.75-10.9", "dst": "ISO4014 M12x1.75 12.9", "grade": "12.9", "cost": 0.35},
+    {"src": "M12x1.75-10.9", "dst": "DIN933 M12x1.75 8.8", "grade": "8.8", "cost": 0.05},
+    {"src": "UNC 1/2-13 A490", "dst": "ASTM A490 1/2-13 Heavy Hex", "grade": "A490", "cost": 0.10},
+    {"src": "UNC 1/2-13 A490", "dst": "ASTM A325 1/2-13 Heavy Hex", "grade": "A325", "cost": 0.07}
+  ]
+}

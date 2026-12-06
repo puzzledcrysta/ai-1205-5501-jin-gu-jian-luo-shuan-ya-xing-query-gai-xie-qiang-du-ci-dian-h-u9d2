@@ -1,0 +1,20 @@
+[
+  {
+    "query_id": "Q-5501-01",
+    "raw_query": "Ｍ１２×１．７５\u200b 10.9级 外六角螺栓 达克罗",
+    "requested_torque_nm": 105.0,
+    "query_time_utc": "2026-12-05T10:00:00Z"
+  },
+  {
+    "query_id": "Q-5501-02",
+    "raw_query": "UNC 1/2\"-13 A490 钢结构高强螺栓",
+    "requested_torque_nm": 140.0,
+    "query_time_utc": "2026-12-05T10:15:00Z"
+  },
+  {
+    "query_id": "Q-5501-03",
+    "raw_query": "M10x1.25 细牙 8.8 镀锌法兰面螺栓",
+    "requested_torque_nm": 49.0,
+    "query_time_utc": "2026-12-05T10:30:00Z"
+  }
+]

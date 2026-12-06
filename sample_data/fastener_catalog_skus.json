@@ -1,0 +1,57 @@
+[
+  {
+    "sku_id": "BOLT-M12-109-ISO4017",
+    "spec_text": "ISO4017 M12x1.75 10.9 达克罗全牙六角螺栓",
+    "thread_system": "METRIC",
+    "diameter_mm": 12.0,
+    "pitch_mm": 1.75,
+    "grade_code": "10.9",
+    "coating": "dacromet",
+    "recommended_torque_nm": 108.0,
+    "batch_id": "LOT-2026-881A"
+  },
+  {
+    "sku_id": "BOLT-M12-129-ISO4014",
+    "spec_text": "ISO4014 M12x1.75 12.9 发黑半牙六角螺栓",
+    "thread_system": "METRIC",
+    "diameter_mm": 12.0,
+    "pitch_mm": 1.75,
+    "grade_code": "12.9",
+    "coating": "black_oxide",
+    "recommended_torque_nm": 126.0,
+    "batch_id": "LOT-2026-904B"
+  },
+  {
+    "sku_id": "BOLT-M12-88-DIN933",
+    "spec_text": "DIN933 M12x1.75 8.8 镀锌六角螺栓",
+    "thread_system": "METRIC",
+    "diameter_mm": 12.0,
+    "pitch_mm": 1.75,
+    "grade_code": "8.8",
+    "coating": "zinc_plated",
+    "recommended_torque_nm": 78.0,
+    "batch_id": "LOT-2026-102C"
+  },
+  {
+    "sku_id": "BOLT-UNC-12-A490",
+    "spec_text": "ASTM A490 1/2\"-13 UNC 重型结构六角螺栓",
+    "thread_system": "IMPERIAL",
+    "diameter_mm": 12.7,
+    "pitch_mm": 1.9538,
+    "grade_code": "A490",
+    "coating": "plain",
+    "recommended_torque_nm": 145.0,
+    "batch_id": "LOT-2026-A490-07"
+  },
+  {
+    "sku_id": "BOLT-M16-129-ZN",
+    "spec_text": "DIN931 M16x2.0 12.9 电镀锌螺栓",
+    "thread_system": "METRIC",
+    "diameter_mm": 16.0,
+    "pitch_mm": 2.0,
+    "grade_code": "12.9",
+    "coating": "electro_zinc",
+    "recommended_torque_nm": 310.0,
+    "batch_id": "LOT-2026-RECALL-99"
+  }
+]

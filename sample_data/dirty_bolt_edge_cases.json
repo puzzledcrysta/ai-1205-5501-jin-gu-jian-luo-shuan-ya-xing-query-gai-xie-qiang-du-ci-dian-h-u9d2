@@ -1,0 +1,27 @@
+{
+  "recall_windows": [
+    {
+      "batch_id": "LOT-2026-RECALL-99",
+      "reason": "BATCH_RECALLED_HYDROGEN_EMBRITTLEMENT",
+      "effective_from_utc": "2026-12-01T00:00:00Z",
+      "retired_at_utc": "2026-12-31T00:00:00Z"
+    }
+  ],
+  "dirty_queries": [
+    {
+      "case_name": "downgrade_attempt",
+      "raw_query": "M12x1.75 10.9级 降级替代 8.8级",
+      "expected_block": "TENSILE_DOWNGRADE_FORBIDDEN"
+    },
+    {
+      "case_name": "ood_non_fastener",
+      "raw_query": "草莓味酸奶 冷链保温箱 300ml",
+      "expected_ood": true
+    },
+    {
+      "case_name": "zero_width_and_fullwidth",
+      "raw_query": "高强度\u200bＭ１２＊１．７５\ufeff １０．９级",
+      "expected_grade": "10.9"
+    }
+  ]
+}

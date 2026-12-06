@@ -1,0 +1,13 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fastener-bolt-query"
+version = "0.1.0"
+description = "Fastener thread query rewriting and tensile dictionary versioning engine"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+fastener-bolt-query = "fastener_bolt_query.cli:main"
