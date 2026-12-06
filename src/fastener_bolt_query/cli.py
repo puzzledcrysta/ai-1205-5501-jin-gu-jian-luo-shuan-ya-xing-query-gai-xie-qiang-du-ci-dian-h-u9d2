@@ -61,6 +61,58 @@ def _run_demo(db_path: str | None) -> dict[str, Any]:
         }
 
 
+def _run_late_recall(db_path: str | None) -> dict[str, Any]:
+    """Demonstrate late recall linkage: clear the recall table, release a query,
+    then re-submit a recall batch and show the historical receipt disposition."""
+    root_dir = Path(__file__).resolve().parents[2]
+    catalog = load_sample_catalog(root_dir / "sample_data" / "fastener_catalog_skus.json")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        target_db = Path(db_path) if db_path else Path(tmp) / "bolt_late_recall.db"
+        pipe = FastenerBoltPipeline(target_db, snapshot_dir=target_db.parent)
+        first = pipe.dict_deploy.active_edition()
+
+        cleared = pipe.dict_deploy.deploy_edition(
+            expected_version=first.edition_id,
+            edition_tag="ed-no-recall",
+            min_allowed_grade="8.8",
+            synonym_edges=[e.as_dict() for e in first.synonym_edges],
+            recall_windows=[],
+        )
+        released = pipe.process_query(
+            raw_query="M12x1.75 10.9 达克罗",
+            candidates=catalog,
+            check_time_utc="2026-12-05T10:00:00Z",
+        )
+
+        late_ed = pipe.dict_deploy.active_edition()
+        late = pipe.dict_deploy.deploy_edition(
+            expected_version=late_ed.edition_id,
+            edition_tag="ed-late-recall",
+            min_allowed_grade="8.8",
+            synonym_edges=[e.as_dict() for e in late_ed.synonym_edges],
+            recall_windows=[
+                {
+                    "batch_id": "LOT-2026-881A",
+                    "reason": "BATCH_RECALLED_LATE",
+                    "effective_from_utc": "2026-12-01T00:00:00Z",
+                    "retired_at_utc": "2026-12-31T00:00:00Z",
+                }
+            ],
+        )
+        view = pipe.trace_log.receipt_disposition_view(released["receipt_id"])
+        return {
+            "mode": "late-recall",
+            "recall_table_cleared": cleared.recall_table_cleared,
+            "released_receipt_before_recall": {
+                "receipt_id": released["receipt_id"],
+                "allowed": released["allowed"],
+            },
+            "recall_reconciliation": late.recall_reconciliation,
+            "receipt_after_recall": view,
+        }
+
+
 def _run_degraded(db_path: str | None) -> dict[str, Any]:
     root_dir = Path(__file__).resolve().parents[2]
     dirty_cases = json.loads((root_dir / "sample_data" / "dirty_bolt_edge_cases.json").read_text(encoding="utf-8"))
@@ -136,6 +188,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_deg = sub.add_parser("degraded", help="Run dirty query, downgrade block, and stale lock demo")
     p_deg.add_argument("--db-path", default=None)
 
+    p_late = sub.add_parser("late-recall", help="Demonstrate late recall disposition linkage against historical receipts")
+    p_late.add_argument("--db-path", default=None)
+
     p_lex = sub.add_parser("lex", help="Tokenize fastener specification query with byte offsets")
     p_lex.add_argument("--query", required=True)
 
@@ -154,6 +209,8 @@ def main(argv: list[str] | None = None) -> int:
         output = _run_demo(args.db_path)
     elif args.command == "degraded":
         output = _run_degraded(args.db_path)
+    elif args.command == "late-recall":
+        output = _run_late_recall(args.db_path)
     elif args.command == "lex":
         output = _run_lex(args.query)
     elif args.command == "deploy-dict":

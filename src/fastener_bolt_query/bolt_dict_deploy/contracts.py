@@ -59,10 +59,15 @@ class DeployResult:
     edition: DictionaryEdition
     previous_edition_id: int
     notified_consumers: tuple[str, ...]
+    # Late recall disposition summary appended by consumers (e.g. fastener_trace_log).
+    recall_reconciliation: dict[str, Any] | None = None
+    recall_table_cleared: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "edition": self.edition.as_dict(),
             "previous_edition_id": self.previous_edition_id,
             "notified_consumers": list(self.notified_consumers),
+            "recall_reconciliation": self.recall_reconciliation,
+            "recall_table_cleared": self.recall_table_cleared,
         }

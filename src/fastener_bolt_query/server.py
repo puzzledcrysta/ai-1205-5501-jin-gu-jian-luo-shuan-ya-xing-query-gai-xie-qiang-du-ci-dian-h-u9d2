@@ -12,7 +12,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import FastenerBoltPipeline
-from .core import EditionNotFoundError, StaleDictionaryRevisionError
+from .core import (
+    EditionNotFoundError,
+    RecallWindowValidationError,
+    StaleDictionaryRevisionError,
+    UnknownStrengthGradeError,
+)
 
 RouteHandler = Callable[[dict[str, Any], dict[str, list[str]]], tuple[int, dict[str, Any]]]
 
@@ -31,6 +36,7 @@ class BoltApiApp:
             ("POST", "/api/v1/fastener/dict/deploy"): self.handle_deploy_dict,
             ("POST", "/api/v1/fastener/dict/rollback"): self.handle_rollback_dict,
             ("GET", "/api/v1/fastener/audit/recent"): self.handle_recent_audit,
+            ("GET", "/api/v1/fastener/audit/receipt"): self.handle_receipt_disposition,
         }
 
     def dispatch(
@@ -51,6 +57,16 @@ class BoltApiApp:
             }
         except EditionNotFoundError as exc:
             return HTTPStatus.NOT_FOUND, {"error": "EDITION_NOT_FOUND", "detail": str(exc)}
+        except UnknownStrengthGradeError as exc:
+            return HTTPStatus.UNPROCESSABLE_ENTITY, {
+                "error": "UNKNOWN_STRENGTH_GRADE",
+                "detail": str(exc),
+            }
+        except RecallWindowValidationError as exc:
+            return HTTPStatus.UNPROCESSABLE_ENTITY, {
+                "error": "RECALL_WINDOW_INVALID",
+                "detail": str(exc),
+            }
         except (ValueError, KeyError, TypeError) as exc:
             return HTTPStatus.BAD_REQUEST, {"error": "INVALID_REQUEST", "detail": str(exc)}
 
@@ -99,8 +115,11 @@ class BoltApiApp:
         self, body: dict[str, Any], query_params: dict[str, list[str]]
     ) -> tuple[int, dict[str, Any]]:
         active = self.pipeline.dict_deploy.active_edition()
-        edges = body.get("synonym_edges") or [e.as_dict() for e in active.synonym_edges]
-        recalls = body.get("recall_windows") or [r.as_dict() for r in active.recall_windows]
+        # Distinguish "field omitted" (inherit active) from "explicitly empty"
+        # (clear the recall table). ``body.get(...) or default`` would wrongly
+        # restore stale recall windows when an empty list is submitted.
+        edges = body["synonym_edges"] if "synonym_edges" in body else [e.as_dict() for e in active.synonym_edges]
+        recalls = body["recall_windows"] if "recall_windows" in body else [r.as_dict() for r in active.recall_windows]
         res = self.pipeline.dict_deploy.deploy_edition(
             expected_version=int(body["expected_version"]),
             edition_tag=str(body["edition_tag"]),
@@ -127,7 +146,30 @@ class BoltApiApp:
         limit = int(query_params.get("limit", ["20"])[0])
         receipts = [r.as_dict() for r in self.pipeline.trace_log.recent_receipts(limit=limit)]
         summary = self.pipeline.trace_log.edition_summary().as_dict()
-        return HTTPStatus.OK, {"receipts": receipts, "summary": summary}
+        return HTTPStatus.OK, {
+            "receipts": receipts,
+            "summary": summary,
+            "last_recall_reconciliation": (
+                self.pipeline.trace_log.last_reconciliation.as_dict()
+                if self.pipeline.trace_log.last_reconciliation is not None
+                else None
+            ),
+            "release_policy": {
+                "invalidated_receipts_are_not_releasable": True,
+                "unmatched_candidates_carryover": "见每张回执 unmatched_candidates_carryover_allowed",
+            },
+        }
+
+    def handle_receipt_disposition(
+        self, body: dict[str, Any], query_params: dict[str, list[str]]
+    ) -> tuple[int, dict[str, Any]]:
+        receipt_id = query_params.get("receipt_id", [""])[0]
+        if not receipt_id:
+            return HTTPStatus.BAD_REQUEST, {"error": "MISSING_RECEIPT_ID"}
+        view = self.pipeline.trace_log.receipt_disposition_view(receipt_id)
+        if view is None:
+            return HTTPStatus.NOT_FOUND, {"error": "RECEIPT_NOT_FOUND", "receipt_id": receipt_id}
+        return HTTPStatus.OK, view
 
 
 def create_bolt_http_server(

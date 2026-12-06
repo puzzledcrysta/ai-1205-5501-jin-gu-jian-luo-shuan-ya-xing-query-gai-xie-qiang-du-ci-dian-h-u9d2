@@ -11,7 +11,18 @@ from ..core import CatalogVault, atomic_write_json
 from ..fastener_syngraph.contracts import RewriteTreeResult
 from ..tensile_block_gate.contracts import ComplianceVerdict
 from ..torque_match_scorer.contracts import TorqueScoreCard
-from .contracts import AuditSummary, InterceptReceipt
+from .contracts import (
+    AuditSummary,
+    InterceptReceipt,
+    RELEASE_CONCLUSION_DO_NOT_RELEASE,
+    RELEASE_CONCLUSION_RELEASE,
+)
+from .reconciliation import (
+    RecallDispositionEngine,
+    effective_release_state,
+    invalidation_reason_codes,
+    is_releasable,
+)
 
 
 def _utc_now() -> str:
@@ -24,6 +35,7 @@ class FastenerAuditJournal:
     def __init__(self, vault: CatalogVault, snapshot_path: str | Path | None = None) -> None:
         self.vault = vault
         self.snapshot_path = Path(snapshot_path) if snapshot_path else None
+        self._reconciliation = RecallDispositionEngine()
 
     def record(
         self,
@@ -62,6 +74,10 @@ class FastenerAuditJournal:
             blocked_skus_count=len(verdict.blocked_candidates),
             recorded_at_utc=recorded_at,
             payload=payload,
+            effective_release_conclusion=(
+                RELEASE_CONCLUSION_RELEASE if allowed else RELEASE_CONCLUSION_DO_NOT_RELEASE
+            ),
+            releasable=allowed,
         )
 
         with self.vault.write_tx() as conn:
@@ -93,6 +109,20 @@ class FastenerAuditJournal:
                 "SELECT * FROM fastener_trace_entries ORDER BY rowid DESC LIMIT ?",
                 (max(1, limit),),
             ).fetchall()
+        return self._rows_to_receipts(rows)
+
+    def fetch_receipt(self, receipt_id: str) -> InterceptReceipt | None:
+        with self.vault.read_conn() as conn:
+            rows = conn.execute(
+                "SELECT * FROM fastener_trace_entries WHERE receipt_id = ?",
+                (receipt_id,),
+            ).fetchall()
+        receipts = self._rows_to_receipts(rows)
+        return receipts[0] if receipts else None
+
+    def _rows_to_receipts(self, rows: list[Any]) -> list[InterceptReceipt]:
+        receipt_ids = [str(row["receipt_id"]) for row in rows]
+        dispositions = self._reconciliation.dispositions_by_receipt(self.vault, receipt_ids)
         results: list[InterceptReceipt] = []
         for row in rows:
             payload = json.loads(row["payload_json"])
@@ -101,13 +131,24 @@ class FastenerAuditJournal:
             scored = score_card.get("scored_candidates", [])
             is_ood = bool(score_card.get("is_ood", False))
             top_sku = scored[0]["sku_id"] if scored and not is_ood else None
+            original_allowed = bool(row["allowed"])
+            (
+                conclusion,
+                invalidated,
+                invalidated_at,
+                retained,
+                revoked,
+                carryover,
+            ) = effective_release_state(original_allowed, dispositions.get(str(row["receipt_id"]), []))
+            releasable = is_releasable(original_allowed, invalidated, conclusion, carryover)
+            invalidation_reasons = invalidation_reason_codes(dispositions.get(str(row["receipt_id"]), []))
             results.append(
                 InterceptReceipt(
                     receipt_id=str(row["receipt_id"]),
                     query_text=str(row["query_text"]),
                     edition_id=int(row["edition_id"]),
                     config_hash=str(row["config_hash"]),
-                    allowed=bool(row["allowed"]),
+                    allowed=original_allowed,
                     reason_codes=reasons,
                     top_sku_id=top_sku,
                     is_ood=is_ood,
@@ -115,6 +156,14 @@ class FastenerAuditJournal:
                     blocked_skus_count=len(payload.get("verdict", {}).get("blocked_candidates", [])),
                     recorded_at_utc=str(row["recorded_at_utc"]),
                     payload=payload,
+                    invalidated=invalidated,
+                    invalidated_at_utc=invalidated_at,
+                    effective_release_conclusion=conclusion,
+                    releasable=releasable,
+                    invalidation_reason_codes=invalidation_reasons,
+                    retained_sku_ids=retained,
+                    revoked_sku_ids=revoked,
+                    unmatched_candidates_carryover_allowed=carryover,
                 )
             )
         return results
@@ -123,20 +172,29 @@ class FastenerAuditJournal:
         with self.vault.read_conn() as conn:
             rows = conn.execute(
                 """
-                SELECT allowed, reason_codes_json, payload_json
+                SELECT receipt_id, allowed, reason_codes_json, payload_json
                 FROM fastener_trace_entries
                 WHERE edition_id = ? AND config_hash = ?
                 """,
                 (edition.edition_id, edition.config_hash),
             ).fetchall()
+            invalidated_ids = {
+                str(row["receipt_id"])
+                for row in conn.execute(
+                    "SELECT DISTINCT receipt_id FROM fastener_recall_dispositions"
+                ).fetchall()
+            }
 
         total = len(rows)
         blocked_count = 0
         ood_count = 0
+        invalidated_count = 0
         histogram: dict[str, int] = {}
         for row in rows:
             if not bool(row["allowed"]):
                 blocked_count += 1
+            if str(row["receipt_id"]) in invalidated_ids:
+                invalidated_count += 1
             reasons = json.loads(row["reason_codes_json"])
             for r in reasons:
                 histogram[r] = histogram.get(r, 0) + 1
@@ -152,6 +210,7 @@ class FastenerAuditJournal:
             ood_queries=ood_count,
             cache_hit=cache_hit,
             reason_histogram=histogram,
+            invalidated_queries=invalidated_count,
         )
 
     def export_snapshot(self, path: str | Path) -> Path:

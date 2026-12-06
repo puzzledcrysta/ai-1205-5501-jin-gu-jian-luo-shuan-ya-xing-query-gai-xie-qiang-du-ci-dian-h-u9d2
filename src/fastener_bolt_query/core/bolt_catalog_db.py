@@ -29,6 +29,14 @@ class EditionNotFoundError(BoltQueryError):
     """Raised when rollback or lookup targets an unknown edition id."""
 
 
+class RecallWindowValidationError(BoltQueryError, ValueError):
+    """Raised when a recall window is malformed or inverted (from > retired)."""
+
+
+class UnknownStrengthGradeError(BoltQueryError, ValueError):
+    """Raised when a deployment references a strength grade the engine cannot normalize."""
+
+
 def canonical_sha256(payload: Any) -> str:
     """Compute deterministic SHA-256 hex digest over JSON-serializable payload."""
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -124,6 +132,27 @@ class CatalogVault:
                     payload_json TEXT NOT NULL,
                     recorded_at_utc TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS fastener_recall_dispositions (
+                    disposition_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    receipt_id TEXT NOT NULL,
+                    batch_id TEXT NOT NULL,
+                    recall_reason TEXT NOT NULL,
+                    recall_fingerprint TEXT NOT NULL,
+                    edition_id INTEGER NOT NULL,
+                    config_hash TEXT NOT NULL,
+                    recall_effective_from_utc TEXT NOT NULL,
+                    recall_retired_at_utc TEXT NOT NULL,
+                    revoked_sku_ids_json TEXT NOT NULL,
+                    retained_sku_ids_json TEXT NOT NULL,
+                    release_conclusion TEXT NOT NULL,
+                    carryover_allowed INTEGER NOT NULL,
+                    invalidated_at_utc TEXT NOT NULL,
+                    UNIQUE (receipt_id, batch_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_trace_entries_query
+                    ON fastener_trace_entries (query_text);
+                CREATE INDEX IF NOT EXISTS idx_recall_dispositions_receipt
+                    ON fastener_recall_dispositions (receipt_id);
                 """
             )
 

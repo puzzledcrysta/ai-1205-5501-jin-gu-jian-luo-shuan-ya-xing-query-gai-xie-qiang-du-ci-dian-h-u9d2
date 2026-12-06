@@ -4,10 +4,13 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+from ..bolt_grade_norm import BoltGradeNormService
 from ..core import (
     CatalogVault,
     EditionNotFoundError,
+    RecallWindowValidationError,
     StaleDictionaryRevisionError,
+    UnknownStrengthGradeError,
     atomic_write_json,
     canonical_sha256,
     load_bolt_defaults,
@@ -17,6 +20,52 @@ from .contracts import DictionaryEdition, RecallWindowRule, SynonymEdgeSpec
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _parse_utc_window(ts: str) -> datetime:
+    normalized = str(ts).strip()
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise RecallWindowValidationError(f"Invalid recall window timestamp: {ts!r}") from exc
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _validate_recall_windows(recall_windows: list[dict[str, Any]]) -> None:
+    """Reject inverted/empty recall windows before any state transition occurs."""
+    for item in recall_windows:
+        batch_id = str(item.get("batch_id", "")).strip()
+        if not batch_id:
+            raise RecallWindowValidationError("Recall window requires a non-empty batch_id")
+        start = _parse_utc_window(str(item.get("effective_from_utc", "")))
+        end = _parse_utc_window(str(item.get("retired_at_utc", "")))
+        if start > end:
+            raise RecallWindowValidationError(
+                f"Recall window inverted for batch {batch_id!r}: "
+                f"effective_from_utc {start.isoformat()} is after retired_at_utc {end.isoformat()}"
+            )
+
+
+def _validate_grade(code: str, role: str, grade_canon: Any) -> None:
+    normalized = grade_canon.normalize_grade(str(code))
+    if not normalized.is_known:
+        raise UnknownStrengthGradeError(
+            f"Unknown strength grade {str(code)!r} referenced as {role}"
+        )
+
+
+def _validate_strength_grades(
+    min_allowed_grade: str,
+    synonym_edges: list[dict[str, Any]],
+) -> None:
+    grade_canon = BoltGradeNormService()
+    _validate_grade(min_allowed_grade, "min_allowed_grade", grade_canon)
+    for item in synonym_edges:
+        _validate_grade(str(item.get("grade", "")), "synonym edge grade", grade_canon)
 
 
 def _build_rules_payload(
@@ -163,8 +212,12 @@ class BoltEditionStore:
         recall_windows: list[dict[str, Any]],
         allow_metric_imperial_cross: bool = False,
         block_zinc_12_9_hydrogen_risk: bool = True,
-    ) -> tuple[DictionaryEdition, int]:
+    ) -> tuple[DictionaryEdition, int, bool]:
         self.ensure_seeded()
+        # Reject inverted/empty recall windows and unknown strength grades before
+        # touching any state so the active edition is left untouched on failure.
+        _validate_recall_windows(recall_windows)
+        _validate_strength_grades(min_allowed_grade, synonym_edges)
         rules_payload = _build_rules_payload(
             min_allowed_grade=min_allowed_grade,
             synonym_edges=synonym_edges,
@@ -174,6 +227,7 @@ class BoltEditionStore:
         )
         cfg_hash = canonical_sha256({"edition_tag": edition_tag.strip(), "rules": rules_payload})
         now_utc = _utc_now_iso()
+        recall_table_cleared = False
 
         with self.vault.write_tx() as conn:
             meta = conn.execute(
@@ -183,6 +237,15 @@ class BoltEditionStore:
             # Optimistic lock guard: reject stale concurrent writers
             if actual_ver != expected_version:
                 raise StaleDictionaryRevisionError(expected_version=expected_version, actual_version=actual_ver)
+
+            # A deployment supplies the full recall table; an empty table replaces
+            # (clears) the previous one rather than inheriting stale recall rules.
+            previous_row = conn.execute(
+                "SELECT rules_json FROM bolt_dict_editions WHERE edition_id = ?", (actual_ver,)
+            ).fetchone()
+            if previous_row is not None and not rules_payload["recall_windows"]:
+                previous_recalls = json.loads(previous_row["rules_json"]).get("recall_windows") or []
+                recall_table_cleared = bool(previous_recalls)
 
             conn.execute("UPDATE bolt_dict_editions SET is_active = 0 WHERE is_active = 1")
             cur = conn.execute(
@@ -214,7 +277,7 @@ class BoltEditionStore:
 
         if self.snapshot_path:
             atomic_write_json(self.snapshot_path, edition.as_dict())
-        return edition, actual_ver
+        return edition, actual_ver, recall_table_cleared
 
     def rollback_edition(self, expected_version: int, target_edition_id: int) -> tuple[DictionaryEdition, int]:
         self.ensure_seeded()

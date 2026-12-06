@@ -20,7 +20,7 @@
 | `tensile_block_gate` | 半开 UTC 召回窗口过滤、抗拉底线门禁与 12.9 电镀锌氢脆拦截 | 模块门面 `service.py` | `src/fastener_bolt_query/tensile_block_gate/contracts.py` `src/fastener_bolt_query/tensile_block_gate/compliance_guard.py` `src/fastener_bolt_query/tensile_block_gate/service.py` | `tests/test_tensile_block_gate.py` |
 | `torque_match_scorer` | 温度校准扭矩匹配、稳定 `logsumexp`/`softmax` 与自由能 OOD 拒识 | 模块门面 `service.py` | `src/fastener_bolt_query/torque_match_scorer/contracts.py` `src/fastener_bolt_query/torque_match_scorer/torque_calibrator.py` `src/fastener_bolt_query/torque_match_scorer/service.py` | `tests/test_torque_match_scorer.py` |
 | `bolt_dict_deploy` | SQLite WAL `BEGIN IMMEDIATE` 乐观锁发版、回滚与 `config_hash` 广播 | 模块门面 `service.py` | `src/fastener_bolt_query/bolt_dict_deploy/contracts.py` `src/fastener_bolt_query/bolt_dict_deploy/edition_store.py` `src/fastener_bolt_query/bolt_dict_deploy/service.py` | `tests/test_bolt_dict_deploy.py` |
-| `fastener_trace_log` | 改写树与拦截凭证落盘、哈希绑定汇总缓存与原子 JSON 快照 | 模块门面 `service.py` | `src/fastener_bolt_query/fastener_trace_log/contracts.py` `src/fastener_bolt_query/fastener_trace_log/audit_journal.py` `src/fastener_bolt_query/fastener_trace_log/service.py` | `tests/test_fastener_trace_log.py` |
+| `fastener_trace_log` | 改写树与拦截凭证落盘、哈希绑定汇总缓存、原子 JSON 快照与晚到召回处置联动 | 模块门面 `service.py` | `src/fastener_bolt_query/fastener_trace_log/contracts.py` `src/fastener_bolt_query/fastener_trace_log/audit_journal.py` `src/fastener_bolt_query/fastener_trace_log/reconciliation.py` `src/fastener_bolt_query/fastener_trace_log/service.py` | `tests/test_fastener_trace_log.py` `tests/test_late_recall_disposition.py` |
 
 ## 3. 边界条件与可靠性设计
 
@@ -36,6 +36,8 @@
 | 多字节混排与偏移映射保真 (`thread_pitch_lexer`) | 含全角数字、零宽字符与中文前缀导致高亮偏移错位；常见误区：先做 `replace`/NFKC 清洗后直接取清洗串下标切片 | 维护清洗字符到原串下标及 UTF-8 字节前缀表，还原精确字符与字节跨度 | `src/fastener_bolt_query/thread_pitch_lexer/pitch_scanner.py:156` | `tests/test_thread_pitch_lexer.py::TestThreadPitchLexer::test_multibyte_cjk_fullwidth_zerowidth_utf8_offsets` |
 | 束搜索预算与合法序列约束 (`fastener_syngraph`) | 词典改写树无限制展开或把 `10.9`/`A490` 改写为 `8.8`/`A325`；常见误区：按字符串比较 `"10.9" < "8.8"` 误判且不限束宽 | 按真实抗拉/保证载荷 MPa 阻断降级改写，并施加 `beam_width` 与 `max_hops` 截断 | `src/fastener_bolt_query/fastener_syngraph/rewrite_graph.py:152` | `tests/test_fastener_syngraph.py::TestFastenerSyngraph::test_beam_width_and_downgrade_blocking` |
 | 版本与参数变更缓存自动失效 (`fastener_syngraph`) | 词典发版或回滚后下游改写图、门禁与汇总仍命中旧缓存；常见误区：缓存键未绑定 `(edition_id, config_hash)` 或缺少失效广播 | 发版/回滚触发钩子清空三模块缓存，且每次查询核对 `(edition_id, config_hash)` | `src/fastener_bolt_query/fastener_syngraph/service.py:47` | `tests/test_fastener_trace_log.py::TestFastenerTraceLog::test_summary_cache_hit_and_invalidation_on_deploy` |
+| 晚到召回与历史回执处置 (`fastener_trace_log`) | 安全部门晚到召回记录到达时旧回执仍在放行，或重写原文破坏审计；常见误区：整份覆盖作废拖住未命中规格、仅标记命中项使旧凭据被继续引用 | 发版钩子联动历史回执，原文只读并另记 `fastener_recall_dispositions`；`(receipt_id, batch_id)` 幂等去重；回执产出 `releasable`/`DO_NOT_RELEASE` 与未命中候选沿用说明 | `src/fastener_bolt_query/fastener_trace_log/reconciliation.py:61` | `tests/test_late_recall_disposition.py::TestLateRecallDisposition` |
+| 召回表发布边界 (`bolt_dict_deploy`) | 空召回表未清空旧表、追补重试重复作废、时窗倒置或未知强度等级被接收、回滚复活旧回执 | 空表显式清空；唯一约束幂等；校验先于状态变更拒收；处置独立于版本 | `src/fastener_bolt_query/bolt_dict_deploy/edition_store.py:216` | `tests/test_late_recall_disposition.py::TestRecallTableDeployValidation` |
 
 ## 4. 核心不变式与一致性约束
 
